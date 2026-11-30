@@ -198,7 +198,7 @@ jobs:
     initial-bytes-ratchet:
         needs: [fast-gates, lint]
         if: >-
-            ${{ !cancelled() &&
+            ${{ !cancelled() && github.repository == '4gray/iptvnator' &&
                 needs.fast-gates.result == 'success' &&
                 needs.lint.result == 'success' }}
         name: Initial bytes ratchet
@@ -347,7 +347,7 @@ jobs:
         name: Performance journeys
         needs: [fast-gates, lint]
         if: >-
-            ${{ !cancelled() &&
+            ${{ !cancelled() && github.repository == '4gray/iptvnator' &&
                 needs.fast-gates.result == 'success' &&
                 needs.lint.result == 'success' &&
                 needs.fast-gates.outputs.run == 'true' }}

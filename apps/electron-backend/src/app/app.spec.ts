@@ -171,6 +171,7 @@ describe('Electron app security helpers', () => {
                 nodeIntegration: false,
                 sandbox: true,
                 webSecurity: true,
+                webviewTag: true,
                 backgroundThrottling: true,
             })
         );
@@ -845,5 +846,39 @@ describe('Electron app security helpers', () => {
         expect(mockClearStorageData).toHaveBeenCalledWith({
             storages: ['serviceworkers', 'cachestorage'],
         });
+    });
+
+    it('sanitizes webview attachments and blocks non-https guest URLs', () => {
+        const mainWindow = createMockMainWindow();
+        (BrowserWindow as unknown as jest.Mock).mockReturnValue(mainWindow);
+        (electronApp.isReady as jest.Mock).mockReturnValue(true);
+
+        App.main(electronApp, BrowserWindow);
+
+        const attachCall = mainWindow.webContents.on.mock.calls.find(
+            ([eventName]) => eventName === 'will-attach-webview'
+        );
+        expect(attachCall).toBeDefined();
+        const handler = attachCall?.[1] as (
+            event: { preventDefault: () => void },
+            webPreferences: Record<string, unknown>,
+            params: { src: string }
+        ) => void;
+
+        const httpsEvent = { preventDefault: jest.fn() };
+        const prefs: Record<string, unknown> = {
+            preload: 'bad.js',
+            nodeIntegration: true,
+            contextIsolation: false,
+        };
+        handler(httpsEvent, prefs, { src: 'https://www.primevideo.com' });
+        expect(httpsEvent.preventDefault).not.toHaveBeenCalled();
+        expect(prefs.preload).toBeUndefined();
+        expect(prefs.nodeIntegration).toBe(false);
+        expect(prefs.contextIsolation).toBe(true);
+
+        const httpEvent = { preventDefault: jest.fn() };
+        handler(httpEvent, {}, { src: 'http://insecure.example' });
+        expect(httpEvent.preventDefault).toHaveBeenCalledTimes(1);
     });
 });

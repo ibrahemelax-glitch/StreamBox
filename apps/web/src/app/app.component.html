@@ -1,15 +1,39 @@
-@if (!isElectron) {
-    <app-source-sync-status />
-}
-<div class="app-viewport">
-    <app-startup-status #startup [routeReady]="routeReady()" />
-    <div class="app-route" [hidden]="!startup.complete()">
-        <router-outlet (activate)="routeReady.set(true)" />
+<div class="streambox-shell">
+    <app-services-sidebar
+        [services]="streamingServices"
+        [activeId]="activeService()"
+        (serviceSelected)="onServiceSelect($event)"
+    />
+
+    <div class="streambox-content">
+        @if (!isElectron) {
+            <app-source-sync-status />
+        }
+        <div class="app-viewport" [hidden]="activeService() !== 'sports'">
+            <app-startup-status #startup [routeReady]="routeReady()" />
+            <div class="app-route" [hidden]="!startup.complete()">
+                <router-outlet (activate)="routeReady.set(true)" />
+            </div>
+        </div>
+        @if (isElectron) {
+            <app-source-sync-status />
+        }
+
+        <div class="streambox-webviews" [hidden]="activeService() === 'sports'">
+            @defer (when openedServices().length > 0) {
+                @for (svc of streamingServices; track svc.id) {
+                    @if (svc.url && isServiceOpened(svc.id)) {
+                        <app-service-webview
+                            [service]="svc"
+                            [isActive]="activeService() === svc.id"
+                            (unloadRequested)="unloadService($event)"
+                        />
+                    }
+                }
+            }
+        </div>
     </div>
 </div>
-@if (isElectron) {
-    <app-source-sync-status />
-}
 
 <app-epg-progress-panel />
 

@@ -161,7 +161,7 @@ jobs:
         needs: appstream-website
         # Non-PR builds can start immediately after the PR-only job is skipped.
         if: >-
-            ${{ !cancelled() &&
+            ${{ !cancelled() && github.repository == '4gray/iptvnator' &&
                 (github.event_name != 'pull_request' ||
                 (needs.appstream-website.result == 'success' &&
                  needs.appstream-website.outputs.packaging == 'true')) }}
@@ -479,19 +479,6 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    # macOS builds - separate runners to avoid native module conflicts
-                    - os: macos
-                      runner: macos-15-intel
-                      arch: x64
-                      embedded_mpv_platform: darwin
-                      embedded_mpv_arch: x64
-                      embedded_mpv_build_runtime: true
-                    - os: macos
-                      runner: macos-latest
-                      arch: arm64
-                      embedded_mpv_platform: darwin
-                      embedded_mpv_arch: arm64
-                      embedded_mpv_build_runtime: true
                     - os: windows
                       runner: windows-2022
                       arch: x64

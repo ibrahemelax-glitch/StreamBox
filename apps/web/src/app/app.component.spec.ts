@@ -1,3 +1,4 @@
+import { HttpClient } from '@angular/common/http';
 import {
     Component,
     EventEmitter,
@@ -23,7 +24,7 @@ import {
     WORKSPACE_SHELL_ACTIONS,
 } from '@iptvnator/workspace/shell/util';
 import { MockProvider } from 'ng-mocks';
-import { EMPTY, of } from 'rxjs';
+import { EMPTY, of, Subject } from 'rxjs';
 import {
     DataService,
     EpgSourceSettingsService,
@@ -374,5 +375,126 @@ describe('AppComponent', () => {
 
         expect(epgBridge.checkFreshness).not.toHaveBeenCalled();
         expect(epgService.fetchEpg).not.toHaveBeenCalled();
+    });
+
+    it('lazily tracks opened streaming webviews and unloads them back to sports', () => {
+        expect(component.activeService()).toBe('sports');
+        expect(component.isServiceOpened('prime')).toBe(false);
+
+        component.onServiceSelect('prime');
+        expect(component.activeService()).toBe('prime');
+        expect(component.isServiceOpened('prime')).toBe(true);
+
+        component.onServiceSelect('sports');
+        expect(component.activeService()).toBe('sports');
+        expect(component.isServiceOpened('prime')).toBe(true);
+
+        component.onServiceSelect('prime');
+        component.unloadService('prime');
+        expect(component.isServiceOpened('prime')).toBe(false);
+        expect(component.activeService()).toBe('sports');
+    });
+});
+
+describe('AppComponent free sports playlist seeding', () => {
+    it('seeds free-sports.m3u once on first launch when playlists are empty', () => {
+        localStorage.removeItem('streambox:free_sports_seeded_v1');
+        const actionsSubject = new Subject<unknown>();
+        const httpMock = {
+            get: jest
+                .fn()
+                .mockReturnValue(
+                    of('#EXTM3U\n#EXTINF:-1,FIFA+\nhttps://example.test/fifa.m3u8')
+                ),
+        };
+
+        TestBed.configureTestingModule({
+            imports: [AppComponent],
+            providers: [
+                provideMockStore(),
+                { provide: HttpClient, useValue: httpMock },
+                { provide: Actions, useValue: new Actions(actionsSubject) },
+                { provide: DataService, useClass: ElectronServiceStub },
+                { provide: SettingsService, useClass: MockSettingsService },
+                {
+                    provide: RuntimeCapabilitiesService,
+                    useValue: { isElectron: true } as RuntimeCapabilitiesService,
+                },
+                MockProvider(ParentalLockService, {
+                    initialize: jest.fn().mockResolvedValue(undefined),
+                }),
+                MockProvider(ParentalLockEnforcementService, {
+                    start: jest.fn(),
+                }),
+                MockProvider(EpgService, { fetchEpg: jest.fn() }),
+                {
+                    provide: EpgRuntimeBridgeService,
+                    useValue: {
+                        supportsImport: false,
+                        supportsSourceFreshness: false,
+                    },
+                },
+                MockProvider(Router, { navigateByUrl: jest.fn() }),
+                {
+                    provide: WorkspaceShellContextDrawerService,
+                    useValue: { isOpen: () => false },
+                },
+                MockProvider(LazySnackBar, {
+                    open: jest.fn().mockResolvedValue(null),
+                }),
+                MockProvider(TranslateService, {
+                    instant: jest.fn((key: string) => key),
+                    setDefaultLang: jest.fn(),
+                    getDefaultLang: jest.fn(() => 'en'),
+                    use: jest.fn(),
+                    onLangChange: new EventEmitter<LangChangeEvent>(),
+                    onDefaultLangChange:
+                        new EventEmitter<DefaultLangChangeEvent>(),
+                }),
+                MockProvider(AppDateLocaleService, {
+                    use: jest.fn().mockResolvedValue(undefined),
+                }),
+                {
+                    provide: WORKSPACE_SHELL_ACTIONS,
+                    useValue: {
+                        openAddPlaylistDialog: jest.fn(),
+                        openGlobalRecent: jest.fn(),
+                        openGlobalSearch: jest.fn(),
+                        openAccountInfo: jest.fn(),
+                        openStalkerAccountInfo: jest.fn(),
+                    },
+                },
+            ],
+        }).overrideComponent(AppComponent, {
+            set: {
+                imports: [StartupStatusStub],
+                schemas: [NO_ERRORS_SCHEMA],
+            },
+        });
+
+        const fixture = TestBed.createComponent(AppComponent);
+        const store = TestBed.inject(MockStore);
+        const dispatchSpy = jest.spyOn(store, 'dispatch');
+
+        fixture.componentInstance.ngOnInit();
+        actionsSubject.next(
+            PlaylistActions.loadPlaylistsSuccess({ playlists: [] })
+        );
+
+        expect(httpMock.get).toHaveBeenCalledWith('./assets/free-sports.m3u', {
+            responseType: 'text',
+        });
+        expect(dispatchSpy).toHaveBeenCalledWith(
+            PlaylistActions.parsePlaylist({
+                uploadType: 'TEXT',
+                playlist: '#EXTM3U\n#EXTINF:-1,FIFA+\nhttps://example.test/fifa.m3u8',
+                title: '⚽ Free Sports',
+                autoImportEpg: false,
+            })
+        );
+        expect(localStorage.getItem('streambox:free_sports_seeded_v1')).toBe(
+            '1'
+        );
+        localStorage.removeItem('streambox:free_sports_seeded_v1');
     });
 });

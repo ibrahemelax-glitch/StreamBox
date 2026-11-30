@@ -1,3 +1,4 @@
+import { HttpClient } from '@angular/common/http';
 import { startAppMenuActions } from './services/app-menu-actions';
 import {
     Component,
@@ -7,6 +8,12 @@ import {
     signal,
     ChangeDetectionStrategy,
 } from '@angular/core';
+import {
+    ServicesSidebarComponent,
+    STREAMING_SERVICES,
+    StreamingService,
+} from './shared/components/services-sidebar/services-sidebar.component';
+import { ServiceWebviewComponent } from './shared/components/service-webview/service-webview.component';
 import { Router, RouterOutlet } from '@angular/router';
 import { Actions, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
@@ -62,6 +69,20 @@ const debugAppComponent = createDevLogger('AppComponent');
             flex-direction: column;
             height: 100%;
         }
+        .streambox-shell {
+            display: flex;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .streambox-content {
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+        }
         .app-viewport {
             flex: 1;
             min-height: 0;
@@ -69,6 +90,14 @@ const debugAppComponent = createDevLogger('AppComponent');
         }
         .app-route {
             height: 100%;
+        }
+        .streambox-webviews {
+            position: absolute;
+            inset: 0;
+            z-index: 20;
+        }
+        .streambox-webviews[hidden] {
+            display: none;
         }
     `,
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -79,10 +108,34 @@ const debugAppComponent = createDevLogger('AppComponent');
         RouterOutlet,
         WindowControlsComponent,
         SourceSyncStatusComponent,
+        ServicesSidebarComponent,
+        ServiceWebviewComponent,
     ],
 })
 export class AppComponent implements OnInit {
     readonly routeReady = signal(false);
+    readonly activeService = signal<string>('sports');
+    readonly openedServices = signal<readonly string[]>([]);
+    readonly streamingServices: StreamingService[] = STREAMING_SERVICES;
+
+    isServiceOpened(id: string): boolean {
+        return this.openedServices().includes(id);
+    }
+
+    onServiceSelect(id: string): void {
+        this.activeService.set(id);
+        const service = this.streamingServices.find((svc) => svc.id === id);
+        if (service?.url && !this.openedServices().includes(id)) {
+            this.openedServices.update((list) => [...list, id]);
+        }
+    }
+
+    unloadService(id: string): void {
+        this.openedServices.update((list) => list.filter((item) => item !== id));
+        if (this.activeService() === id) {
+            this.activeService.set('sports');
+        }
+    }
     get isElectron() {
         return this.runtime.isElectron;
     }
@@ -90,6 +143,7 @@ export class AppComponent implements OnInit {
         return this.runtime.usesCustomWindowControls;
     }
     private actions$ = inject(Actions);
+    private http = inject(HttpClient, { optional: true });
     private dataService = inject(DataService);
     private readonly dateLocales = inject(AppDateLocaleService);
     private epgBridge = inject(EpgRuntimeBridgeService);
@@ -172,6 +226,7 @@ export class AppComponent implements OnInit {
 
         this.initSettings();
         this.triggerAutoUpdatePlaylists();
+        this.seedFreeSportsPlaylist();
     }
 
     /**
@@ -311,6 +366,61 @@ export class AppComponent implements OnInit {
                                 playlistsToUpdate
                             );
                         }
+                    });
+            });
+    }
+
+    /**
+     * Seeds the curated free sports M3U once on first launch when no playlists exist.
+     */
+    private seedFreeSportsPlaylist(): void {
+        const seededKey = 'streambox:free_sports_seeded_v1';
+        try {
+            if (localStorage.getItem(seededKey)) {
+                return;
+            }
+        } catch {
+            return;
+        }
+
+        if (!this.http) {
+            return;
+        }
+
+        this.actions$
+            .pipe(ofType(PlaylistActions.loadPlaylistsSuccess), take(1))
+            .subscribe(({ playlists }) => {
+                if (playlists.length > 0) {
+                    return;
+                }
+                this.http
+                    ?.get('./assets/free-sports.m3u', { responseType: 'text' })
+                    .pipe(take(1))
+                    .subscribe({
+                        next: (m3uContent) => {
+                            if (!m3uContent.trim()) {
+                                return;
+                            }
+                            try {
+                                localStorage.setItem(seededKey, '1');
+                            } catch {
+                                // ignore storage restrictions
+                            }
+                            this.store.dispatch(
+                                PlaylistActions.parsePlaylist({
+                                    uploadType: 'TEXT',
+                                    playlist: m3uContent,
+                                    title: '⚽ Free Sports',
+                                    autoImportEpg: false,
+                                })
+                            );
+                        },
+                        error: (error) => {
+                            console.warn(
+                                'StreamBox: failed to seed free sports playlist',
+                                error
+                            );
+                        },
                     });
             });
     }

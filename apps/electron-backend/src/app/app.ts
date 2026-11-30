@@ -133,6 +133,7 @@ export function getMainWindowWebPreferences(): Electron.BrowserWindowConstructor
         nodeIntegration: false,
         sandbox: !frameCopyExperiment,
         webSecurity: true,
+        webviewTag: true, // StreamBox: allow <webview> for Prime/WatchIT/OSN+/Yango tabs
         // Chromium's default. A hidden or minimized window must report
         // `document.hidden` so idle timers can pause and the playback
         // keep-awake gate can release the display; Chromium itself keeps
@@ -518,7 +519,7 @@ export default class App {
 
         // Create the browser window.
         App.mainWindow = new BrowserWindow({
-            title: 'IPTVnator',
+            title: 'StreamBox',
             width: width,
             height: height,
             show: false,
@@ -601,6 +602,17 @@ export default class App {
         App.mainWindow.webContents.on(
             'will-redirect',
             App.handleRendererNavigation
+        );
+        App.mainWindow.webContents.on(
+            'will-attach-webview',
+            (event, webPreferences, params) => {
+                delete (webPreferences as { preload?: string }).preload;
+                webPreferences.nodeIntegration = false;
+                webPreferences.contextIsolation = true;
+                if (!params.src.startsWith('https://')) {
+                    event.preventDefault();
+                }
+            }
         );
 
         // The preload restores the zoom level on every document load; the
@@ -720,6 +732,29 @@ export default class App {
 
         App.BrowserWindow = browserWindow;
         App.application = app;
+
+        App.application.on('web-contents-created', (_event, contents) => {
+            if (contents.getType() !== 'webview') {
+                return;
+            }
+            contents.setWindowOpenHandler(({ url }) => {
+                if (url.startsWith('https://')) {
+                    return {
+                        action: 'allow',
+                        overrideBrowserWindowOptions: {
+                            width: 520,
+                            height: 700,
+                            autoHideMenuBar: true,
+                            webPreferences: {
+                                nodeIntegration: false,
+                                contextIsolation: true,
+                            },
+                        },
+                    };
+                }
+                return { action: 'deny' };
+            });
+        });
 
         App.application.on('window-all-closed', App.onWindowAllClosed); // Quit when all windows are closed.
         if (App.application.isReady()) {
