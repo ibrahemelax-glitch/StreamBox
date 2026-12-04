@@ -371,57 +371,91 @@ export class AppComponent implements OnInit {
     }
 
     /**
-     * Seeds the curated free sports M3U once on first launch when no playlists exist.
+     * Built-in curated free sports playlists seeded once per client.
+     */
+    private static readonly BUILTIN_PLAYLIST_SEEDS = [
+        {
+            storageKey: 'streambox:free_sports_seeded_v1',
+            assetPath: './assets/free-sports.m3u',
+            title: '⚽ Free Sports',
+            onlyWhenEmpty: true,
+        },
+        {
+            storageKey: 'streambox:euro_club_sports_seeded_v1',
+            assetPath: './assets/euro-club-sports.m3u',
+            title: '🇪🇸🇬🇧 Euro & Club Sports',
+            onlyWhenEmpty: false,
+        },
+    ] as const;
+
+    /**
+     * Seeds built-in curated sports playlists once when not yet imported.
      */
     private seedFreeSportsPlaylist(): void {
-        const seededKey = 'streambox:free_sports_seeded_v1';
-        try {
-            if (localStorage.getItem(seededKey)) {
-                return;
-            }
-        } catch {
+        if (!this.http) {
             return;
         }
 
-        if (!this.http) {
+        const pendingSeeds = AppComponent.BUILTIN_PLAYLIST_SEEDS.filter(
+            (seed) => {
+                try {
+                    return !localStorage.getItem(seed.storageKey);
+                } catch {
+                    return false;
+                }
+            }
+        );
+
+        if (pendingSeeds.length === 0) {
             return;
         }
 
         this.actions$
             .pipe(ofType(PlaylistActions.loadPlaylistsSuccess), take(1))
             .subscribe(({ playlists }) => {
-                if (playlists.length > 0) {
-                    return;
+                for (const seed of pendingSeeds) {
+                    if (seed.onlyWhenEmpty && playlists.length > 0) {
+                        continue;
+                    }
+                    if (playlists.some((item) => item.title === seed.title)) {
+                        try {
+                            localStorage.setItem(seed.storageKey, '1');
+                        } catch {
+                            // ignore storage restrictions
+                        }
+                        continue;
+                    }
+
+                    this.http
+                        ?.get(seed.assetPath, { responseType: 'text' })
+                        .pipe(take(1))
+                        .subscribe({
+                            next: (m3uContent) => {
+                                if (!m3uContent.trim()) {
+                                    return;
+                                }
+                                try {
+                                    localStorage.setItem(seed.storageKey, '1');
+                                } catch {
+                                    // ignore storage restrictions
+                                }
+                                this.store.dispatch(
+                                    PlaylistActions.parsePlaylist({
+                                        uploadType: 'TEXT',
+                                        playlist: m3uContent,
+                                        title: seed.title,
+                                        autoImportEpg: false,
+                                    })
+                                );
+                            },
+                            error: (error) => {
+                                console.warn(
+                                    `StreamBox: failed to seed ${seed.title}`,
+                                    error
+                                );
+                            },
+                        });
                 }
-                this.http
-                    ?.get('./assets/free-sports.m3u', { responseType: 'text' })
-                    .pipe(take(1))
-                    .subscribe({
-                        next: (m3uContent) => {
-                            if (!m3uContent.trim()) {
-                                return;
-                            }
-                            try {
-                                localStorage.setItem(seededKey, '1');
-                            } catch {
-                                // ignore storage restrictions
-                            }
-                            this.store.dispatch(
-                                PlaylistActions.parsePlaylist({
-                                    uploadType: 'TEXT',
-                                    playlist: m3uContent,
-                                    title: '⚽ Free Sports',
-                                    autoImportEpg: false,
-                                })
-                            );
-                        },
-                        error: (error) => {
-                            console.warn(
-                                'StreamBox: failed to seed free sports playlist',
-                                error
-                            );
-                        },
-                    });
             });
     }
 }

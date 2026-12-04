@@ -35,6 +35,7 @@ import {
 import { ParentalLockEnforcementService } from './services/parental-lock-enforcement.service';
 import {
     Language,
+    PlaylistMeta,
     Settings,
     StartupBehavior,
     STORE_KEY,
@@ -397,16 +398,8 @@ describe('AppComponent', () => {
 });
 
 describe('AppComponent free sports playlist seeding', () => {
-    it('seeds free-sports.m3u once on first launch when playlists are empty', () => {
-        localStorage.removeItem('streambox:free_sports_seeded_v1');
+    function setupSeedingTest(httpMock: { get: jest.Mock }) {
         const actionsSubject = new Subject<unknown>();
-        const httpMock = {
-            get: jest
-                .fn()
-                .mockReturnValue(
-                    of('#EXTM3U\n#EXTINF:-1,FIFA+\nhttps://example.test/fifa.m3u8')
-                ),
-        };
 
         TestBed.configureTestingModule({
             imports: [AppComponent],
@@ -475,6 +468,27 @@ describe('AppComponent free sports playlist seeding', () => {
         const fixture = TestBed.createComponent(AppComponent);
         const store = TestBed.inject(MockStore);
         const dispatchSpy = jest.spyOn(store, 'dispatch');
+        return { fixture, actionsSubject, dispatchSpy };
+    }
+
+    afterEach(() => {
+        localStorage.removeItem('streambox:free_sports_seeded_v1');
+        localStorage.removeItem('streambox:euro_club_sports_seeded_v1');
+        TestBed.resetTestingModule();
+    });
+
+    it('seeds both built-in sports playlists on first launch when playlists are empty', () => {
+        localStorage.removeItem('streambox:free_sports_seeded_v1');
+        localStorage.removeItem('streambox:euro_club_sports_seeded_v1');
+        const httpMock = {
+            get: jest
+                .fn()
+                .mockReturnValue(
+                    of('#EXTM3U\n#EXTINF:-1,Test\nhttps://example.test/live.m3u8')
+                ),
+        };
+        const { fixture, actionsSubject, dispatchSpy } =
+            setupSeedingTest(httpMock);
 
         fixture.componentInstance.ngOnInit();
         actionsSubject.next(
@@ -484,17 +498,68 @@ describe('AppComponent free sports playlist seeding', () => {
         expect(httpMock.get).toHaveBeenCalledWith('./assets/free-sports.m3u', {
             responseType: 'text',
         });
+        expect(httpMock.get).toHaveBeenCalledWith(
+            './assets/euro-club-sports.m3u',
+            { responseType: 'text' }
+        );
         expect(dispatchSpy).toHaveBeenCalledWith(
             PlaylistActions.parsePlaylist({
                 uploadType: 'TEXT',
-                playlist: '#EXTM3U\n#EXTINF:-1,FIFA+\nhttps://example.test/fifa.m3u8',
+                playlist: '#EXTM3U\n#EXTINF:-1,Test\nhttps://example.test/live.m3u8',
                 title: '⚽ Free Sports',
+                autoImportEpg: false,
+            })
+        );
+        expect(dispatchSpy).toHaveBeenCalledWith(
+            PlaylistActions.parsePlaylist({
+                uploadType: 'TEXT',
+                playlist: '#EXTM3U\n#EXTINF:-1,Test\nhttps://example.test/live.m3u8',
+                title: '🇪🇸🇬🇧 Euro & Club Sports',
                 autoImportEpg: false,
             })
         );
         expect(localStorage.getItem('streambox:free_sports_seeded_v1')).toBe(
             '1'
         );
-        localStorage.removeItem('streambox:free_sports_seeded_v1');
+        expect(
+            localStorage.getItem('streambox:euro_club_sports_seeded_v1')
+        ).toBe('1');
+    });
+
+    it('seeds Euro & Club Sports alongside existing playlists without touching Free Sports', () => {
+        localStorage.setItem('streambox:free_sports_seeded_v1', '1');
+        localStorage.removeItem('streambox:euro_club_sports_seeded_v1');
+        const httpMock = {
+            get: jest
+                .fn()
+                .mockReturnValue(
+                    of('#EXTM3U\n#EXTINF:-1,La 1\nhttps://example.test/la1.m3u8')
+                ),
+        };
+        const { fixture, actionsSubject, dispatchSpy } =
+            setupSeedingTest(httpMock);
+
+        fixture.componentInstance.ngOnInit();
+        actionsSubject.next(
+            PlaylistActions.loadPlaylistsSuccess({
+                playlists: [
+                    { _id: 'existing-1', title: '⚽ Free Sports' } as PlaylistMeta,
+                ],
+            })
+        );
+
+        expect(httpMock.get).toHaveBeenCalledTimes(1);
+        expect(httpMock.get).toHaveBeenCalledWith(
+            './assets/euro-club-sports.m3u',
+            { responseType: 'text' }
+        );
+        expect(dispatchSpy).toHaveBeenCalledWith(
+            PlaylistActions.parsePlaylist({
+                uploadType: 'TEXT',
+                playlist: '#EXTM3U\n#EXTINF:-1,La 1\nhttps://example.test/la1.m3u8',
+                title: '🇪🇸🇬🇧 Euro & Club Sports',
+                autoImportEpg: false,
+            })
+        );
     });
 });
